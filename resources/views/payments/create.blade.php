@@ -1,0 +1,250 @@
+@extends('layouts.app')
+
+@section('title', 'Ajouter un Paiement')
+
+@section('content')
+<div class="container mx-auto px-4 py-6">
+    <div class="flex justify-between items-center mb-6">
+        <div>
+            <h1 class="text-3xl font-bold text-gray-900">Ajouter un Paiement</h1>
+            <p class="text-gray-600 mt-2">Créer un nouveau paiement dans le système</p>
+        </div>
+        <a href="{{ route('payments.index') }}" class="flex items-center bg-gray-300 text-gray-700 px-4 py-2 rounded-md hover:bg-gray-400 transition duration-200">
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18" />
+            </svg>
+            Retour à la liste
+        </a>
+    </div>
+
+    @if ($errors->any())
+    <div class="bg-red-50 border-l-4 border-red-500 p-4 mb-6">
+        <div class="flex items-center">
+            <div class="flex-shrink-0">
+                <svg class="h-5 w-5 text-red-500" fill="currentColor" viewBox="0 0 20 20">
+                    <path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z" clip-rule="evenodd" />
+                </svg>
+            </div>
+            <div class="ml-3">
+                <h3 class="text-sm font-medium text-red-800">Veuillez corriger les erreurs suivantes:</h3>
+                <ul class="mt-1 text-sm text-red-700 list-disc list-inside">
+                    @foreach ($errors->all() as $error)
+                    <li>{{ $error }}</li>
+                    @endforeach
+                </ul>
+            </div>
+        </div>
+    </div>
+    @endif
+
+    <div class="bg-white shadow-md rounded-lg p-6">
+        <form action="{{ route('payments.store') }}" method="POST">
+            @csrf
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <!-- Informations de Base -->
+                <div class="md:col-span-2">
+                    <h2 class="text-xl font-semibold text-gray-800 mb-4 pb-2 border-b flex items-center">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 mr-2 text-purple-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+                        </svg>
+                        Informations de Base
+                    </h2>
+                </div>
+
+                <!-- Élève -->
+                <div class="md:col-span-2">
+                    <label for="student_id" class="block text-sm font-medium text-gray-700 mb-1">Élève</label>
+                    <select name="student_id" id="student_id" class="mt-1 block w-full border-gray-300 rounded-md shadow-sm focus:ring-purple-500 focus:border-purple-500" required>
+                        <option value="">Sélectionner un élève</option>
+                        @foreach ($students as $student)
+                            <option value="{{ $student->id }}" {{ old('student_id') == $student->id ? 'selected' : '' }}>
+                                {{ $student->first_name }} {{ $student->last_name }} - {{ $student->schoolClass->name ?? 'Aucune classe' }}
+                            </option>
+                        @endforeach
+                    </select>
+                    @error('student_id')
+                        <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
+                    @enderror
+                </div>
+
+                <!-- Informations de Paiement -->
+                <div class="md:col-span-2">
+                    <h2 class="text-xl font-semibold text-gray-800 mb-4 pb-2 border-b mt-4 flex items-center">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 mr-2 text-purple-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                        </svg>
+                        Informations de Paiement
+                    </h2>
+                </div>
+
+                <!-- Montant -->
+                <div>
+                    <label for="amount" class="block text-sm font-medium text-gray-700 mb-1">Montant (MAD)</label>
+                    <div class="mt-1 relative rounded-md shadow-sm">
+                        <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                            <span class="text-gray-500 sm:text-sm">MAD</span>
+                        </div>
+                        <input type="number" name="amount" id="amount" value="{{ old('amount') }}" step="0.01" min="0.01" class="pl-7 mt-1 block w-full border-gray-300 rounded-md shadow-sm focus:ring-purple-500 focus:border-purple-500" required>
+                    </div>
+                    @error('amount')
+                        <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
+                    @enderror
+                </div>
+
+                <!-- Période de paiement -->
+                <div>
+                    <label for="payment_period" class="block text-sm font-medium text-gray-700 mb-1">Période de paiement</label>
+                    <select name="payment_period" id="payment_period" class="mt-1 block w-full border-gray-300 rounded-md shadow-sm focus:ring-purple-500 focus:border-purple-500" required>
+                        <option value="">Sélectionner un mois</option>
+                        @php
+                            $currentYear = date('Y');
+                            $months = [
+                                '01' => 'Janvier',
+                                '02' => 'Février',
+                                '03' => 'Mars',
+                                '04' => 'Avril',
+                                '05' => 'Mai',
+                                '06' => 'Juin',
+                                '07' => 'Juillet',
+                                '08' => 'Août',
+                                '09' => 'Septembre',
+                                '10' => 'Octobre',
+                                '11' => 'Novembre',
+                                '12' => 'Décembre'
+                            ];
+                            $currentMonth = date('m');
+                        @endphp
+
+                        @foreach($months as $monthNum => $monthName)
+                            <option value="{{ $currentYear }}-{{ $monthNum }}-01" {{ $monthNum == $currentMonth ? 'selected' : '' }}>
+                                {{ $monthName }} {{ $currentYear }}
+                            </option>
+                        @endforeach
+                    </select>
+                    @error('payment_period')
+                        <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
+                    @enderror
+                </div>
+
+                <!-- Date de paiement -->
+                <div>
+                    <label for="payment_date" class="block text-sm font-medium text-gray-700 mb-1">Date de paiement</label>
+                    <input type="date" name="payment_date" id="payment_date" value="{{ old('payment_date', date('Y-m-d')) }}" class="mt-1 block w-full border-gray-300 rounded-md shadow-sm focus:ring-purple-500 focus:border-purple-500" required>
+                    @error('payment_date')
+                        <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
+                    @enderror
+                </div>
+
+                <!-- Statut -->
+                <div>
+                    <label for="status" class="block text-sm font-medium text-gray-700 mb-1">Statut</label>
+                    <select name="status" id="status" class="mt-1 block w-full border-gray-300 rounded-md shadow-sm focus:ring-purple-500 focus:border-purple-500" required>
+                        <option value="pending" {{ old('status', 'pending') == 'pending' ? 'selected' : '' }}>En attente</option>
+                        <option value="completed" {{ old('status') == 'completed' ? 'selected' : '' }}>Complété</option>
+                        <option value="failed" {{ old('status') == 'failed' ? 'selected' : '' }}>Échoué</option>
+                    </select>
+                    @error('status')
+                        <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
+                    @enderror
+                </div>
+
+                <!-- Méthode de paiement -->
+                <div>
+                    <label for="payment_method" class="block text-sm font-medium text-gray-700 mb-1">Méthode de paiement</label>
+                    <select name="payment_method" id="payment_method" class="mt-1 block w-full border-gray-300 rounded-md shadow-sm focus:ring-purple-500 focus:border-purple-500">
+                        <option value="">Sélectionner une méthode</option>
+                        <option value="credit_card" {{ old('payment_method') == 'credit_card' ? 'selected' : '' }}>Carte de crédit</option>
+                        <option value="bank_transfer" {{ old('payment_method') == 'bank_transfer' ? 'selected' : '' }}>Virement bancaire</option>
+                        <option value="cash" {{ old('payment_method') == 'cash' ? 'selected' : '' }}>Espèces</option>
+                        <option value="check" {{ old('payment_method') == 'check' ? 'selected' : '' }}>Chèque</option>
+                    </select>
+                    @error('payment_method')
+                        <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
+                    @enderror
+                </div>
+
+                <!-- Référence -->
+                <div>
+                    <label for="reference" class="block text-sm font-medium text-gray-700 mb-1">Référence (Optionnel)</label>
+                    <input type="text" name="reference" id="reference" value="{{ old('reference') }}" class="mt-1 block w-full border-gray-300 rounded-md shadow-sm focus:ring-purple-500 focus:border-purple-500">
+                    @error('reference')
+                        <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
+                    @enderror
+                </div>
+
+                <!-- Notes -->
+                <div class="md:col-span-2">
+                    <label for="notes" class="block text-sm font-medium text-gray-700 mb-1">Notes (Optionnel)</label>
+                    <textarea name="notes" id="notes" rows="3" class="mt-1 block w-full border-gray-300 rounded-md shadow-sm focus:ring-purple-500 focus:border-purple-500">{{ old('notes') }}</textarea>
+                    @error('notes')
+                        <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
+                    @enderror
+                </div>
+            </div>
+
+            <div class="flex justify-end space-x-3 mt-6 pt-4 border-t">
+                <a href="{{ route('payments.index') }}" class="bg-gray-100 text-gray-700 px-4 py-2 rounded-md hover:bg-gray-200 transition duration-200">Annuler</a>
+
+                <!-- Bouton pour paiement manuel -->
+                <button type="submit" class="bg-purple-600 text-white px-6 py-2 rounded-md hover:bg-purple-700 transition duration-200 flex items-center">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
+                    </svg>
+                    Paiement Manuel
+                </button>
+
+                <!-- Bouton pour paiement PayPal -->
+                <button type="button" id="paypal-button" class="bg-blue-500 text-white px-6 py-2 rounded-md hover:bg-blue-600 transition duration-200 flex items-center">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" />
+                    </svg>
+                    Payer avec PayPal
+                </button>
+            </div>
+
+            <!-- Formulaire caché pour PayPal -->
+            <form id="paypal-form" action="{{ route('paypal.process') }}" method="POST" style="display: none;">
+                @csrf
+                <input type="hidden" name="student_id" id="paypal-student-id">
+                <input type="hidden" name="amount" id="paypal-amount">
+                <input type="hidden" name="payment_date" id="paypal-payment-date">
+                <input type="hidden" name="payment_period" id="paypal-payment-period">
+                <input type="hidden" name="notes" id="paypal-notes">
+            </form>
+
+            <!-- Script pour le bouton PayPal -->
+            <script>
+                document.addEventListener('DOMContentLoaded', function() {
+                    const paypalButton = document.getElementById('paypal-button');
+                    const paypalForm = document.getElementById('paypal-form');
+
+                    paypalButton.addEventListener('click', function() {
+                        // Récupérer les valeurs du formulaire principal
+                        const studentId = document.getElementById('student_id').value;
+                        const amount = document.getElementById('amount').value;
+                        const paymentDate = document.getElementById('payment_date').value;
+                        const paymentPeriod = document.getElementById('payment_period').value;
+                        const notes = document.getElementById('notes').value;
+
+                        // Valider les champs requis
+                        if (!studentId || !amount || !paymentDate || !paymentPeriod) {
+                            alert('Veuillez remplir tous les champs obligatoires avant de procéder au paiement PayPal.');
+                            return;
+                        }
+
+                        // Remplir le formulaire PayPal
+                        document.getElementById('paypal-student-id').value = studentId;
+                        document.getElementById('paypal-amount').value = amount;
+                        document.getElementById('paypal-payment-date').value = paymentDate;
+                        document.getElementById('paypal-payment-period').value = paymentPeriod;
+                        document.getElementById('paypal-notes').value = notes;
+
+                        // Soumettre le formulaire PayPal
+                        paypalForm.submit();
+                    });
+                });
+            </script>
+        </form>
+    </div>
+</div>
+@endsection

@@ -1,0 +1,675 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Bulletin;
+use App\Models\Grade;
+use App\Models\Guardian;
+use App\Models\School;
+use App\Models\SchoolClass;
+use App\Models\Student;
+use App\Models\StudentTransfer;
+use App\Models\User;
+use App\Services\BackupService;
+use App\Mail\StudentTransferMail;
+use App\Exports\CsvExporter;
+use Carbon\Carbon;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Str;
+use Illuminate\Support\Facades\Validator;
+
+class StudentTransferController extends Controller
+{
+    // Message d'erreur pour l'accès non autorisé
+    private const ERROR_ACCESS_DENIED = 'Vous n\'avez pas accès à ce transfert.';
+
+    public function __construct()
+    {
+        // No middleware for now, but can be added if needed
+    }
+
+    /**
+     * Get the current school ID from the application or authenticated user.
+     *
+     * @return int|null
+     */
+    private function getCurrentSchoolId(): ?int
+    {
+        return app()->has('school_id') ? app('school_id') : (Auth::check() ? Auth::user()->school_id : null);
+    }
+
+    /**
+     * Exporter les transferts au format CSV
+     */
+    public function export(Request $request)
+    {
+        $schoolId = $this->getCurrentSchoolId();
+
+        // Validate input parameters
+        $validator = Validator::make($request->all(), [
+            'status' => 'nullable|in:pending,approved,rejected,completed',
+            'date_from' => 'nullable|date',
+            'date_to' => 'nullable|date|after_or_equal:date_from',
+        ]);
+
+        if ($validator->fails()) {
+            return back()->withErrors($validator)->withInput();
+        }
+
+        // Build query
+        $query = StudentTransfer::query();
+
+        if ($schoolId) {
+            $query->where(function ($q) use ($schoolId) {
+                $q->where('from_school_id', $schoolId)
+                  ->orWhere('to_school_id', $schoolId);
+            });
+        }
+
+        // Apply filters
+        if ($request->filled('status')) {
+            $query->where('status', $request->input('status'));
+        }
+
+        if ($request->filled('date_from')) {
+            $query->whereDate('created_at', '>=', $request->input('date_from'));
+        }
+
+        if ($request->filled('date_to')) {
+            $query->whereDate('created_at', '<=', $request->input('date_to'));
+        }
+
+        // Fetch transfers with relationships
+        $transfers = $query->with(['student', 'fromSchool', 'toSchool', 'requestedBy', 'approvedBy'])
+                          ->orderBy('created_at', 'desc')
+                          ->get();
+
+        // Prepare data for export
+        $data = $transfers->map(function ($transfer) {
+            $studentName = $transfer->student
+                ? $transfer->student->first_name . ' ' . $transfer->student->last_name
+                : 'Élève supprimé';
+
+            $matricule = $transfer->student ? ($transfer->student->matricule ?? 'Non défini') : 'Non disponible';
+
+            $status = match ($transfer->status) {
+                'pending' => 'En attente',
+                'approved' => 'Approuvé',
+                'rejected' => 'Rejeté',
+                'completed' => 'Complété',
+                default => $transfer->status,
+            };
+
+            return [
+                $transfer->id,
+                $studentName,
+                $matricule,
+                $transfer->fromSchool->name,
+                $transfer->toSchool->name,
+                $status,
+                Str::limit($transfer->reason, 100), // Limit reason length
+                $transfer->rejection_reason ?? 'N/A',
+                $transfer->requestedBy ? $transfer->requestedBy->name : 'Utilisateur inconnu',
+                $transfer->approvedBy ? $transfer->approvedBy->name : 'Non applicable',
+                $transfer->created_at->format('d/m/Y H:i'),
+                $transfer->approved_at ? $transfer->approved_at->format('d/m/Y H:i') : 'N/A',
+                $transfer->completed_at ? $transfer->completed_at->format('d/m/Y H:i') : 'N/A',
+            ];
+        });
+
+        $headers = [
+            'ID',
+            'Élève',
+            'Matricule',
+            'École d\'origine',
+            'École de destination',
+            'Statut',
+            'Raison du transfert',
+            'Raison du rejet',
+            'Demandé par',
+            'Approuvé par',
+            'Date de demande',
+            'Date d\'approbation',
+            'Date de complétion',
+        ];
+
+        $filename = 'transferts_eleves_' . now()->format('Y-m-d_His') . '.csv';
+
+        return CsvExporter::export($data, $headers, $filename);
+    }
+
+    /**
+     * Display a listing of the transfers.
+     */
+    public function index(Request $request)
+    {
+        $schoolId = $this->getCurrentSchoolId();
+        $user = Auth::user();
+        $isAdmin = method_exists($user, 'hasRole') && $user->hasRole('admin');
+
+        // Validate search parameters
+        $validator = Validator::make($request->all(), [
+            'search' => 'nullable|string|max:255',
+            'status' => 'nullable|in:pending,approved,rejected,completed',
+            'date_from' => 'nullable|date',
+            'date_to' => 'nullable|date|after_or_equal:date_from',
+        ]);
+
+        if ($validator->fails()) {
+            return back()->withErrors($validator)->withInput();
+        }
+
+        $query = StudentTransfer::query();
+
+        if ($isAdmin) {
+            $query->where(function ($q) use ($schoolId) {
+                $q->where('from_school_id', $schoolId)
+                  ->orWhere('to_school_id', $schoolId);
+            });
+        } else {
+            $query->where('requested_by_user_id', $user->id);
+        }
+
+        // Apply search filters
+        if ($request->filled('search')) {
+            $query->whereHas('student', function ($q) use ($request) {
+                $search = trim($request->input('search'));
+                $q->where('first_name', 'like', "%{$search}%")
+                  ->orWhere('last_name', 'like', "%{$search}%")
+                  ->orWhere('matricule', 'like', "%{$search}%");
+            });
+        }
+
+        if ($request->filled('status')) {
+            $query->where('status', $request->input('status'));
+        }
+
+        if ($request->filled('date_from')) {
+            $query->whereDate('created_at', '>=', $request->input('date_from'));
+        }
+
+        if ($request->filled('date_to')) {
+            $query->whereDate('created_at', '<=', $request->input('date_to'));
+        }
+
+        $transfers = $query->with(['student', 'fromSchool', 'toSchool', 'requestedBy'])
+                          ->orderBy('created_at', 'desc')
+                          ->paginate(10)
+                          ->appends($request->only(['search', 'status', 'date_from', 'date_to']));
+
+        return view('student_transfers.index', compact('transfers', 'search', 'status', 'dateFrom', 'dateTo'));
+    }
+
+    /**
+     * Show the form for creating a new transfer.
+     */
+    public function create()
+    {
+        return redirect()->route('student_transfers.global_search');
+    }
+
+    /**
+     * Store a newly created transfer in storage.
+     */
+    public function store(Request $request)
+    {
+        $validated = $request->validate([
+            'student_id' => 'required|exists:students,id',
+            'to_school_id' => 'required|exists:schools,id',
+            'reason' => 'nullable|string|max:1000',
+        ]);
+
+        $schoolId = $this->getCurrentSchoolId();
+
+        try {
+            $student = Student::findOrFail($validated['student_id']);
+
+            if ($student->school_id != $schoolId) {
+                return redirect()->route('student_transfers.index')
+                    ->with('error', self::ERROR_ACCESS_DENIED);
+            }
+
+            if ($validated['to_school_id'] == $schoolId) {
+                return back()->withErrors(['to_school_id' => 'L\'école de destination doit être différente de l\'école actuelle.']);
+            }
+
+            $transfer = StudentTransfer::create([
+                'student_id' => $validated['student_id'],
+                'from_school_id' => $schoolId,
+                'to_school_id' => $validated['to_school_id'],
+                'requested_by_user_id' => Auth::id(),
+                'status' => 'pending',
+                'reason' => Str::limit($validated['reason'], 1000),
+            ]);
+
+            $transfer->load(['student', 'fromSchool', 'toSchool', 'requestedBy']);
+
+            $destinationSchool = School::find($validated['to_school_id']);
+            if ($destinationSchool) {
+                $adminUsers = User::where('school_id', $destinationSchool->id)
+                                 ->when(method_exists(User::class, 'hasRole'), fn($q) => $q->whereHas('roles', fn($q) => $q->where('name', 'admin')))
+                                 ->get();
+
+                foreach ($adminUsers as $admin) {
+                    Mail::to($admin->email)->queue(new StudentTransferMail($transfer, 'requested'));
+                }
+
+                Log::info('Email de demande de transfert envoyé', [
+                    'transfer_id' => $transfer->id,
+                    'to_school_id' => $validated['to_school_id'],
+                    'admin_count' => $adminUsers->count(),
+                ]);
+            }
+
+            return redirect()->route('student_transfers.index')
+                ->with('success', 'Demande de transfert créée avec succès.');
+        } catch (\Exception $e) {
+            Log::error('Échec de la création du transfert', [
+                'error' => $e->getMessage(),
+                'student_id' => $validated['student_id'] ?? null,
+            ]);
+
+            return back()->withErrors(['error' => 'Échec de la création de la demande de transfert : ' . $e->getMessage()]);
+        }
+    }
+
+    /**
+     * Display the specified transfer.
+     */
+    public function show(StudentTransfer $studentTransfer)
+    {
+        $schoolId = $this->getCurrentSchoolId();
+
+        if ($studentTransfer->from_school_id != $schoolId && $studentTransfer->to_school_id != $schoolId) {
+            return redirect()->route('student_transfers.index')
+                ->with('error', self::ERROR_ACCESS_DENIED);
+        }
+
+        $studentTransfer->load(['student', 'fromSchool', 'toSchool', 'requestedBy', 'approvedBy', 'completedBy']);
+        return view('student_transfers.show', compact('studentTransfer'));
+    }
+
+    /**
+     * Approve a transfer request.
+     */
+    public function approve(StudentTransfer $studentTransfer)
+    {
+        $schoolId = $this->getCurrentSchoolId();
+
+        if ($studentTransfer->from_school_id != $schoolId) {
+            return redirect()->route('student_transfers.index')
+                ->with('error', 'Seule l\'école d\'origine peut approuver un transfert.');
+        }
+
+        if (!$studentTransfer->isPending()) {
+            return redirect()->route('student_transfers.show', $studentTransfer)
+                ->with('error', 'Ce transfert ne peut plus être approuvé.');
+        }
+
+        try {
+            DB::beginTransaction();
+
+            $studentTransfer->update([
+                'status' => 'approved',
+                'approved_by_user_id' => Auth::id(),
+                'approved_at' => now(),
+            ]);
+
+            if ($studentTransfer->student) {
+                $backupService = new BackupService();
+                $backupPath = $backupService->backupStudentData($studentTransfer->student, $studentTransfer);
+
+                Log::info('Sauvegarde des données de l\'étudiant créée', [
+                    'transfer_id' => $studentTransfer->id,
+                    'student_id' => $studentTransfer->student_id,
+                    'backup_path' => $backupPath,
+                ]);
+            }
+
+            $studentTransfer->load(['student', 'fromSchool', 'toSchool', 'requestedBy', 'approvedBy']);
+
+            if ($studentTransfer->requestedBy) {
+                Mail::to($studentTransfer->requestedBy->email)
+                    ->queue(new StudentTransferMail($studentTransfer, 'approved'));
+            }
+
+            if ($studentTransfer->student && $studentTransfer->student->user) {
+                Mail::to($studentTransfer->student->user->email)
+                    ->queue(new StudentTransferMail($studentTransfer, 'approved'));
+
+                foreach ($studentTransfer->student->guardians as $guardian) {
+                    if ($guardian->user && $guardian->user->email) {
+                        Mail::to($guardian->user->email)
+                            ->queue(new StudentTransferMail($studentTransfer, 'approved'));
+                    }
+                }
+            }
+
+            DB::commit();
+
+            return redirect()->route('student_transfers.show', $studentTransfer)
+                ->with('success', 'Transfert approuvé avec succès.');
+        } catch (\Exception $e) {
+            DB::rollBack();
+            Log::error('Échec de l\'approbation du transfert', [
+                'transfer_id' => $studentTransfer->id,
+                'error' => $e->getMessage(),
+            ]);
+
+            return back()->withErrors(['error' => 'Échec de l\'approbation du transfert : ' . $e->getMessage()]);
+        }
+    }
+
+    /**
+     * Reject a transfer request.
+     */
+    public function reject(Request $request, StudentTransfer $studentTransfer)
+    {
+        $validated = $request->validate([
+            'rejection_reason' => 'required|string|max:1000',
+        ]);
+
+        $schoolId = $this->getCurrentSchoolId();
+
+        if ($studentTransfer->from_school_id != $schoolId) {
+            return redirect()->route('student_transfers.index')
+                ->with('error', 'Seule l\'école d\'origine peut rejeter un transfert.');
+        }
+
+        if (!$studentTransfer->isPending()) {
+            return redirect()->route('student_transfers.show', $studentTransfer)
+                ->with('error', 'Ce transfert ne peut plus être rejeté.');
+        }
+
+        try {
+            $studentTransfer->update([
+                'status' => 'rejected',
+                'rejection_reason' => Str::limit($validated['rejection_reason'], 1000),
+                'approved_by_user_id' => Auth::id(),
+                'approved_at' => now(),
+            ]);
+
+            return redirect()->route('student_transfers.show', $studentTransfer)
+                ->with('success', 'Transfert rejeté avec succès.');
+        } catch (\Exception $e) {
+            Log::error('Échec du rejet du transfert', [
+                'transfer_id' => $studentTransfer->id,
+                'error' => $e->getMessage(),
+            ]);
+
+            return back()->withErrors(['error' => 'Échec du rejet du transfert : ' . $e->getMessage()]);
+        }
+    }
+
+    /**
+     * Complete a transfer by moving the student to the new school.
+     */
+    public function complete(StudentTransfer $studentTransfer)
+    {
+        $schoolId = $this->getCurrentSchoolId();
+
+        Log::info('Début de la complétion du transfert', [
+            'transfer_id' => $studentTransfer->id,
+            'student_id' => $studentTransfer->student_id,
+            'from_school_id' => $studentTransfer->from_school_id,
+            'to_school_id' => $studentTransfer->to_school_id,
+            'status' => $studentTransfer->status,
+        ]);
+
+        if ($studentTransfer->to_school_id != $schoolId) {
+            return redirect()->route('student_transfers.index')
+                ->with('error', 'Seule l\'école de destination peut finaliser un transfert.');
+        }
+
+        if (!$studentTransfer->isApproved()) {
+            return redirect()->route('student_transfers.show', $studentTransfer)
+                ->with('error', 'Ce transfert doit être approuvé avant d\'être complété.');
+        }
+
+        try {
+            DB::beginTransaction();
+
+            $student = Student::findOrFail($studentTransfer->student_id);
+            $user = User::findOrFail($student->user_id);
+
+            // Update student
+            $student->update([
+                'school_id' => $studentTransfer->to_school_id,
+                'class_id' => null,
+            ]);
+
+            // Update user
+            $user->update([
+                'school_id' => $studentTransfer->to_school_id,
+            ]);
+
+            // Update guardians
+            $guardians = $student->guardians()->with('user')->get();
+            foreach ($guardians as $guardian) {
+                if ($guardian->user) {
+                    $guardian->user->update([
+                        'school_id' => $studentTransfer->to_school_id,
+                    ]);
+                }
+            }
+
+            // Update related records
+            DB::table('bulletins')->where('student_id', $student->id)
+                ->update(['school_id' => $studentTransfer->to_school_id]);
+            DB::table('grades')->where('student_id', $student->id)
+                ->update(['school_id' => $studentTransfer->to_school_id]);
+            DB::table('absences')->where('student_id', $student->id)
+                ->update(['school_id' => $studentTransfer->to_school_id]);
+
+            // Update transfer status
+            $studentTransfer->update([
+                'status' => 'completed',
+                'completed_at' => now(),
+                'completed_by_user_id' => Auth::id(),
+            ]);
+
+            $studentTransfer->load(['fromSchool', 'toSchool', 'requestedBy', 'approvedBy', 'completedBy']);
+
+            // Send notifications
+            if ($studentTransfer->requestedBy) {
+                Mail::to($studentTransfer->requestedBy->email)
+                    ->queue(new StudentTransferMail($studentTransfer, 'completed'));
+            }
+
+            if ($studentTransfer->approvedBy && $studentTransfer->approvedBy->id != Auth::id()) {
+                Mail::to($studentTransfer->approvedBy->email)
+                    ->queue(new StudentTransferMail($studentTransfer, 'completed'));
+            }
+
+            if ($user->email) {
+                Mail::to($user->email)
+                    ->queue(new StudentTransferMail($studentTransfer, 'completed'));
+            }
+
+            foreach ($guardians as $guardian) {
+                if ($guardian->user && $guardian->user->email) {
+                    Mail::to($guardian->user->email)
+                        ->queue(new StudentTransferMail($studentTransfer, 'completed'));
+                }
+            }
+
+            DB::commit();
+
+            return redirect()->route('student_transfers.show', $studentTransfer)
+                ->with('success', 'Transfert complété avec succès. L\'étudiant a été transféré à la nouvelle école sans classe assignée.');
+        } catch (\Exception $e) {
+            DB::rollBack();
+            $errorId = uniqid('ERR-');
+            Log::error('Échec de la complétion du transfert', [
+                'transfer_id' => $studentTransfer->id,
+                'error_id' => $errorId,
+                'error' => $e->getMessage(),
+                'trace' => $e->getTraceAsString(),
+            ]);
+
+            return back()->withErrors(['error' => "Échec de la complétion du transfert : {$e->getMessage()} (ID d'erreur: {$errorId})"]);
+        }
+    }
+
+    /**
+     * Show the global student search form.
+     */
+    public function globalSearch()
+    {
+        return view('student_transfers.global_search');
+    }
+
+    /**
+     * Search for students across all schools by matricule.
+     */
+    public function searchStudents(Request $request)
+    {
+        $request->validate([
+            'matricule' => 'required|string|min:1|max:255',
+        ]);
+
+        $matricule = trim($request->input('matricule'));
+        $currentSchoolId = $this->getCurrentSchoolId();
+
+        Log::info('Recherche d\'étudiant par matricule', [
+            'matricule' => $matricule,
+            'current_school_id' => $currentSchoolId,
+        ]);
+
+        $students = Student::where('matricule', $matricule)
+                          ->orWhere('matricule', 'like', "%{$matricule}%")
+                          ->with(['school', 'schoolClass'])
+                          ->get();
+
+        $students->each(function ($student) use ($currentSchoolId) {
+            $student->is_current_school = $student->school_id == $currentSchoolId;
+        });
+
+        $debugInfo = [
+            'search_term' => $matricule,
+            'result_count' => $students->count(),
+            'total_students_in_db' => Student::count(),
+        ];
+
+        return view('student_transfers.global_search', compact('students', 'matricule', 'debugInfo'));
+    }
+
+    /**
+     * Show the form to request a transfer for a specific student.
+     */
+    public function requestTransferForm($matricule)
+    {
+        $currentSchoolId = $this->getCurrentSchoolId();
+        $currentSchool = School::findOrFail($currentSchoolId);
+
+        Log::info('Affichage du formulaire de demande de transfert', [
+            'matricule' => $matricule,
+            'current_school_id' => $currentSchoolId,
+        ]);
+
+        $student = Student::where('matricule', $matricule)->first();
+
+        if (!$student) {
+            Log::warning('Étudiant non trouvé', ['matricule' => $matricule]);
+            return redirect()->route('student_transfers.global_search')
+                ->with('error', 'Étudiant non trouvé avec ce matricule: ' . $matricule);
+        }
+
+        $student->load(['school', 'schoolClass']);
+
+        if ($student->school_id == $currentSchoolId) {
+            return redirect()->route('student_transfers.global_search')
+                ->with('error', 'Cet étudiant est déjà inscrit dans votre école.');
+        }
+
+        $pendingTransfer = StudentTransfer::where('student_id', $student->id)
+            ->where('to_school_id', $currentSchoolId)
+            ->where('status', 'pending')
+            ->first();
+
+        if ($pendingTransfer) {
+            return redirect()->route('student_transfers.global_search')
+                ->with('error', 'Une demande de transfert est déjà en cours pour cet étudiant vers votre école.');
+        }
+
+        return view('student_transfers.request_form', compact('student', 'currentSchool'));
+    }
+
+    /**
+     * Process the transfer request.
+     */
+    public function requestTransfer(Request $request)
+    {
+        $validated = $request->validate([
+            'student_id' => 'required|exists:students,id',
+            'reason' => 'required|string|min:10|max:1000',
+            'matricule' => 'sometimes|string|max:255',
+        ]);
+
+        $currentSchoolId = $this->getCurrentSchoolId();
+
+        Log::info('Traitement de la demande de transfert', [
+            'student_id' => $validated['student_id'],
+            'matricule' => $validated['matricule'] ?? null,
+            'current_school_id' => $currentSchoolId,
+        ]);
+
+        $student = Student::findOrFail($validated['student_id']);
+
+        if ($student->school_id == $currentSchoolId) {
+            return redirect()->route('student_transfers.global_search')
+                ->with('error', 'Cet étudiant est déjà inscrit dans votre école.');
+        }
+
+        $pendingTransfer = StudentTransfer::where('student_id', $student->id)
+            ->where('to_school_id', $currentSchoolId)
+            ->where('status', 'pending')
+            ->first();
+
+        if ($pendingTransfer) {
+            return redirect()->route('student_transfers.global_search')
+                ->with('error', 'Une demande de transfert est déjà en cours pour cet étudiant vers votre école.');
+        }
+
+        try {
+            $transfer = StudentTransfer::create([
+                'student_id' => $student->id,
+                'from_school_id' => $student->school_id,
+                'to_school_id' => $currentSchoolId,
+                'requested_by_user_id' => Auth::id(),
+                'status' => 'pending',
+                'reason' => Str::limit($validated['reason'], 1000),
+            ]);
+
+            $transfer->load(['student', 'fromSchool', 'toSchool', 'requestedBy']);
+
+            $adminUsers = User::where('school_id', $student->school_id)
+                             ->when(method_exists(User::class, 'hasRole'), fn($q) => $q->whereHas('roles', fn($q) => $q->where('name', 'admin')))
+                             ->get();
+
+            foreach ($adminUsers as $admin) {
+                Mail::to($admin->email)->queue(new StudentTransferMail($transfer, 'requested'));
+            }
+
+            Log::info('Demande de transfert créée', [
+                'transfer_id' => $transfer->id,
+                'from_school_id' => $student->school_id,
+                'admin_count' => $adminUsers->count(),
+            ]);
+
+            return redirect()->route('student_transfers.index')
+                ->with('success', 'Demande de transfert créée avec succès. Vous serez notifié lorsque l\'école d\'origine aura traité votre demande.');
+        } catch (\Exception $e) {
+            Log::error('Échec de la création de la demande de transfert', [
+                'student_id' => $student->id,
+                'error' => $e->getMessage(),
+            ]);
+
+            return back()->withErrors(['error' => 'Échec de la création de la demande de transfert : ' . $e->getMessage()]);
+        }
+    }
+}

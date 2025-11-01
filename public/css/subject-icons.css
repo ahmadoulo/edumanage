@@ -1,0 +1,200 @@
+/* Styles pour les icônes des matières scolaires */
+
+.subject-icon {
+    width: 40px;
+    height: 40px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 10px;
+    margin-right: 12px;
+    flex-shrink: 0;
+}
+
+/* Mathématiques */
+.subject-icon-math {
+    background-color: #e0f2fe;
+    color: #0284c7;
+}
+
+/* Français */
+.subject-icon-french {
+    background-color: #fef3c7;
+    color: #d97706;
+}
+
+/* Anglais */
+.subject-icon-english {
+    background-color: #dcfce7;
+    color: #16a34a;
+}
+
+/* Histoire-Géographie */
+.subject-icon-history {
+    background-color: #fce7f3;
+    color: #db2777;
+}
+
+/* Sciences */
+.subject-icon-science {
+    background-color: #dbeafe;
+    color: #2563eb;
+}
+
+/* Physique-Chimie */
+.subject-icon-physics {
+    background-color: #f3e8ff;
+    color: #9333ea;
+}
+
+/* SVT */
+.subject-icon-biology {
+    background-color: #d1fae5;
+    color: #059669;
+}
+
+/* Technologie */
+.subject-icon-technology {
+    background-color: #e0e7ff;
+    color: #4f46e5;
+}
+
+/* Éducation Physique et Sportive */
+.subject-icon-sport {
+    background-color: #fee2e2;
+    color: #dc2626;
+}
+
+/* Arts Plastiques */
+.subject-icon-art {
+    background-color: #fef3c7;
+    color: #b45309;
+}
+
+/* Musique */
+.subject-icon-music {
+    background-color: #fae8ff;
+    color: #a21caf;
+}
+
+/* Philosophie */
+.subject-icon-philosophy {
+    background-color: #f3f4f6;
+    color: #4b5563;
+}
+
+/* Économie */
+.subject-icon-economics {
+    background-color: #ecfccb;
+    color: #65a30d;
+}
+
+/* Informatique */
+.subject-icon-computer {
+    background-color: #cffafe;
+    color: #0891b2;
+}
+
+/* Par défaut */
+.subject-icon-default {
+    background-color: #f3f4f6;
+    color: #6b7280;
+}
+
+/* Styles pour les outils d'étude */
+.study-tool {
+    display: flex;
+    align-items: center;
+    padding: 16px;
+    border-radius: 12px;
+    margin-bottom: 16px;
+    transition: all 0.3s ease;
+    border: 1px solid #e5e7eb;
+}
+
+.study-tool:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+}
+
+.study-tool-icon {
+    width: 48px;
+    height: 48px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 12px;
+    margin-right: 16px;
+    flex-shrink: 0;
+}
+
+.study-tool-books {
+    background-color: #fef3c7;
+    color: #d97706;
+}
+
+.study-tool-notes {
+    background-color: #dcfce7;
+    color: #16a34a;
+}
+
+.study-tool-flashcards {
+    background-color: #dbeafe;
+    color: #2563eb;
+}
+
+.study-tool-online {
+    background-color: #f3e8ff;
+    color: #9333ea;
+}
+
+.study-tool-group {
+    background-color: #fee2e2;
+    color: #dc2626;
+}
+
+.study-tool-schedule {
+    background-color: #e0f2fe;
+    color: #0284c7;
+}
+
+/* Animation pour les recommandations */
+.recommendation-card {
+    transition: all 0.3s ease;
+    border-left: 4px solid transparent;
+}
+
+.recommendation-card:hover {
+    border-left-color: #8b5cf6;
+    transform: translateX(5px);
+}
+
+/* Styles pour les badges de niveau */
+.level-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 8px;
+    border-radius: 9999px;
+    font-size: 0.75rem;
+    font-weight: 600;
+}
+
+.level-excellent {
+    background-color: #dcfce7;
+    color: #16a34a;
+}
+
+.level-good {
+    background-color: #dbeafe;
+    color: #2563eb;
+}
+
+.level-average {
+    background-color: #fef3c7;
+    color: #d97706;
+}
+
+.level-needs-work {
+    background-color: #fee2e2;
+    color: #dc2626;
+}

@@ -1,0 +1,19 @@
+# PHP Configuration Updates for File Upload
+# Add or update these values in your php.ini file:
+
+# File Upload Settings
+upload_max_filesize = 100M
+post_max_size = 100M
+max_file_uploads = 20
+
+# Execution Time Settings
+max_execution_time = 300
+max_input_time = 300
+
+# Memory Settings
+memory_limit = 256M
+
+# After making these changes:
+# 1. Save the php.ini file
+# 2. Restart your web server or PHP service
+# 3. If using 'php artisan serve', stop it (Ctrl+C) and restart it 

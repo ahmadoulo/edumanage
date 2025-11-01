@@ -1,0 +1,9 @@
+/**
+ * Copyright (c) 2025 Mohamed Elkhouli. Tous droits réservés.
+ * 
+ * Ce fichier fait partie d'un logiciel propriétaire et ne peut être
+ * copié, modifié, distribué ou utilisé sans l'autorisation écrite
+ * explicite de Mohamed Elkhouli.
+ * 
+ * Toute utilisation non autorisée est strictement interdite.
+ */

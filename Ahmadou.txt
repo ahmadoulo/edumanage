@@ -1,0 +1,239 @@
+# Laravel SMS School Management System - Docker Setup Guide
+
+## Prerequisites
+- Docker Desktop installed and running
+- Git (optional, for cloning)
+- Minimum 4GB RAM available for Docker
+
+## Quick Start Commands
+
+### 1. Build and Start Containers (Tout-en-un)
+```bash
+docker-compose build
+docker-compose up -d
+```
+
+**C'est tout!** 🎉 L'application se configure automatiquement:
+- ✅ Génère la clé d'application
+- ✅ Exécute les migrations et seeders
+- ✅ Crée le lien symbolique storage
+- ✅ Construit les assets frontend
+
+L'initialisation prend environ 30-60 secondes. Surveillez les logs:
+```bash
+docker-compose logs -f app
+```
+
+### 2. Configuration Manuelle (Optionnelle)
+
+Si vous souhaitez réexécuter certaines étapes manuellement:
+
+```bash
+# Générer une nouvelle clé d'application
+docker-compose exec app php artisan key:generate
+
+# Réinitialiser la base de données
+docker-compose exec app php artisan migrate:fresh --seed
+
+# Reconstruire les assets frontend
+docker-compose exec app npm run build
+```
+
+## Access Information
+
+**Application URL:** http://localhost:8000
+
+**Default Admin Credentials:**
+- Email: saas@admin.com
+- Password: password123
+
+**Database Access (from host):**
+- Host: 127.0.0.1
+- Port: 3307
+- Database: sms_school
+- Username: root
+- Password: root
+
+**Redis (from host):**
+- Host: 127.0.0.1
+- Port: 6380
+
+## Container Services
+
+The application runs with 4 Docker containers:
+1. **laravel_app** - PHP 8.2-FPM application container
+2. **laravel_nginx** - Nginx web server (port 8000)
+3. **laravel_mysql** - MySQL 8.0 database (port 3307)
+4. **laravel_redis** - Redis cache/queue (port 6380)
+
+## Useful Docker Commands
+
+### View Container Status
+```bash
+docker-compose ps
+```
+
+### View Logs
+```bash
+# All containers
+docker-compose logs -f
+
+# Specific container
+docker-compose logs -f app
+docker-compose logs -f nginx
+docker-compose logs -f mysql
+```
+
+### Start/Stop/Restart
+```bash
+# Start containers
+docker-compose up -d
+
+# Stop containers
+docker-compose stop
+
+# Restart containers
+docker-compose restart
+
+# Restart specific container
+docker-compose restart app
+```
+
+### Execute Commands in Container
+```bash
+# Access app container shell
+docker-compose exec app bash
+
+# Run artisan commands
+docker-compose exec app php artisan cache:clear
+docker-compose exec app php artisan config:clear
+docker-compose exec app php artisan route:clear
+docker-compose exec app php artisan view:clear
+
+# Run migrations
+docker-compose exec app php artisan migrate
+
+# Fresh migration with seed
+docker-compose exec app php artisan migrate:fresh --seed
+```
+
+### Stop and Clean Up
+```bash
+# Stop and remove containers
+docker-compose down
+
+# Stop and remove containers + volumes (WARNING: deletes database!)
+docker-compose down -v
+```
+
+## Troubleshooting
+
+### Issue: Port Already in Use
+If ports 8000, 3307, or 6380 are already in use, edit `docker-compose.yml`:
+```yaml
+ports:
+  - "8001:80"  # Change 8000 to another port
+```
+
+### Issue: Containers Won't Start
+```bash
+# Check logs
+docker-compose logs
+
+# Rebuild from scratch
+docker-compose down -v
+docker-compose build --no-cache
+docker-compose up -d
+```
+
+### Issue: Permission Errors
+```bash
+docker-compose exec app chown -R www-data:www-data /var/www/html/storage
+docker-compose exec app chown -R www-data:www-data /var/www/html/bootstrap/cache
+docker-compose exec app chmod -R 775 /var/www/html/storage
+docker-compose exec app chmod -R 775 /var/www/html/bootstrap/cache
+```
+
+### Issue: Database Connection Failed
+```bash
+# Wait for MySQL to be fully ready (usually takes 10-15 seconds)
+# Then restart app container
+docker-compose restart app
+
+# Check MySQL is healthy
+docker-compose ps mysql
+```
+
+### Issue: Frontend Assets Not Loading
+```bash
+docker-compose exec app npm install
+docker-compose exec app npm run build
+```
+
+## Production Deployment Notes
+
+### 1. Update Environment Variables
+Edit `.env` or create `.env.production`:
+- Set `APP_ENV=production`
+- Set `APP_DEBUG=false`
+- Use strong `DB_PASSWORD`
+- Configure proper `APP_URL`
+
+### 2. Optimize Application
+```bash
+docker-compose exec app php artisan config:cache
+docker-compose exec app php artisan route:cache
+docker-compose exec app php artisan view:cache
+docker-compose exec app composer install --optimize-autoloader --no-dev
+```
+
+### 3. Enable Queue Worker (Optional)
+Uncomment the `queue` service in `docker-compose.yml` and restart:
+```bash
+docker-compose up -d queue
+```
+
+### 4. Backup Database
+```bash
+# Export database
+docker-compose exec mysql mysqldump -u root -proot sms_school > backup.sql
+
+# Import database
+docker-compose exec -T mysql mysql -u root -proot sms_school < backup.sql
+```
+
+## Automated Setup Script (Windows)
+
+For Windows users, use the PowerShell script:
+```powershell
+.\docker-start.ps1
+```
+
+This script automates all setup steps and displays access information.
+
+## File Structure
+
+Key Docker files:
+- `Dockerfile` - PHP 8.2-FPM image with all extensions
+- `docker-compose.yml` - Multi-container orchestration
+- `docker/nginx/nginx.conf` - Nginx configuration
+- `docker/mysql/my.cnf` - MySQL configuration
+- `.env.docker` - Docker environment template
+- `.dockerignore` - Build optimization
+
+## Support
+
+For more detailed documentation, see `README-DOCKER.md`
+
+## Notes
+
+- Le conteneur `app` exécute automatiquement un script d'initialisation au démarrage
+- Le script vérifie et configure l'application si nécessaire (clé, migrations, assets)
+- L'initialisation complète prend environ 30-60 secondes la première fois
+- Les migrations ne s'exécutent qu'une seule fois (détection automatique)
+- Les assets frontend sont construits automatiquement si absents
+- Le script attend que MySQL soit prêt avant de commencer
+- La app utilise Redis pour cache/sessions/queues par défaut
+- MySQL data persiste dans Docker volumes
+- Frontend uses Vite for asset bundling
+- PHP extensions included: PDO MySQL, Redis, GD, ZIP, BCMath, Intl, etc.
